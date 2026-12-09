@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carryover — 결정은 다음 회의로 이어졌나</title>
+<meta name="description" content="회의록의 결정 대장을 붙여넣으면 기한이 지난 안건, 담당 없는 결정, 결정 없는 안건, 세 회의 이상 이월된 안건을 세고 다음 회의 안건과 이행 점검표를 만듭니다. 회의록은 브라우저를 떠나지 않습니다.">
+<link rel="canonical" href="https://changgi.github.io/carryover/">
+<meta name="theme-color" content="#f5f2e9">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Carryover">
+<meta property="og:title" content="결정은 다음 회의로 이어졌나">
+<meta property="og:description" content="회의 결정 대장에서 기한 지난 안건·담당 없는 결정·반복 상정을 세어 다음 회의 안건과 이행 점검표를 만듭니다.">
+<meta property="og:url" content="https://changgi.github.io/carryover/">
+<meta property="og:image" content="https://changgi.github.io/carryover/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Carryover 화면 — 회차별 결정 이행 막대와 안건별 이행 점검표">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Carryover — 결정은 다음 회의로 이어졌나">
+<meta name="twitter:description" content="회의에서 정한 일이 어디로 갔는지, 안건별로 확인합니다. 브라우저 안에서만.">
+<meta name="twitter:image" content="https://changgi.github.io/carryover/og.png">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="assets/app.css" as="style">
+<link rel="stylesheet" href="assets/app.css">
+<script src="i18n.js" data-base="ko" data-slot=".topbar__inner" data-ink="dark" defer></script>
+<style>
+  :focus-visible { outline: 2px solid #a13f26; outline-offset: 2px; }
+  a, button, input, select, textarea, summary, [role="button"] { touch-action: manipulation; }
+  html { overflow-x: clip; }
+  .vs-done { fill: #1c5c46; }
+  .vs-doing { fill: #22304d; }
+  .vs-open { fill: #a13f26; }
+  .finding__text { white-space: pre-line; }
+  .items { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .itemcard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 14px 16px; background: var(--card); border: 1px solid var(--rule); border-left: 4px solid var(--ok); border-radius: 12px; }
+  .itemcard[data-v="overdue"] { border-left-color: var(--signal); }
+  .itemcard[data-v="carry"] { border-left-color: var(--amber); }
+  .itemcard[data-v="hold"] { border-left-color: #7d8894; }
+  .itemcard h4 { margin: 0; font: 700 16.5px/1.4 var(--sans); color: var(--ink); }
+  .itemcard p { margin: 0; font-size: 14px; color: var(--muted); }
+  .itemcard .itemcard__meta { font: 600 12px/1.5 var(--mono); color: var(--faint); }
+  .itemcard__verdict { align-self: start; }
+  @media (max-width: 640px) { .itemcard { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<script id="lang-boot">
+/* 언어를 첫 페인트 전에 정한다 — ?lang → localStorage → 시간대·브라우저 언어. */
+(function () {
+  try {
+    var p = new URLSearchParams(location.search).get('lang');
+    var s = null;
+    try { s = localStorage.getItem('i18n-lang'); } catch (e) {}
+    var l = (p === 'en' || p === 'ko') ? p : (s === 'en' || s === 'ko') ? s :
+      ((Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Seoul' ||
+        String(navigator.language || '').toLowerCase().indexOf('ko') === 0) ? 'ko' : 'en');
+    document.documentElement.lang = l;
+    document.documentElement.setAttribute('data-lang', l);
+    document.documentElement.setAttribute('data-i18n-source', (p === 'en' || p === 'ko') ? 'url' : (s ? 'stored' : 'auto'));
+  } catch (e) {}
+})();
+</script>
+</head>
+<body>
+
+<a class="skip" href="#input">회의록 넣기로 바로 가기</a>
+
+<header class="topbar">
+  <div class="wrap topbar__inner">
+    <a class="brand" href="./" aria-label="Carryover 홈">
+      <span class="brand__mark" aria-hidden="true">CO</span>
+      <span class="brand__name"><b>Carryover</b><span>회의 결정 이행 점검</span></span>
+    </a>
+    <nav class="topnav" aria-label="주요 섹션">
+      <a href="#input">회의록</a>
+      <a href="#scorecard">점수</a>
+      <a href="#findings-sec">발견</a>
+      <a href="#agenda">안건</a>
+      <a href="#next">다음 회의</a>
+      <a href="#report">보고서</a>
+      <a href="#method">규칙</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero__grid">
+    <div>
+      <p class="eyebrow">Decisions, one meeting later</p>
+      <h1 id="hero-title">결정은 다음 회의로<br>이어졌나</h1>
+      <p class="lede">회의록의 결정 대장을 붙여넣으면, 기한이 지난 안건, 담당이 없는 결정, 기한 없이 남은 결정, 결정 없이 넘어간 안건, 세 회의 이상 같은 자리에 머문 안건을 찾습니다. 그리고 다음 회의에 올릴 안건과 이행 점검표를 만듭니다. 회의록은 어디로도 보내지 않습니다.</p>
+      <div class="cta-row">
+        <button class="btn" id="sample-defect" type="button">바로 점검하기</button>
+        <a class="btn ghost" href="#input">내 회의록 넣기</a>
+        <a class="btn ghost" href="#method">판정 규칙</a>
+      </div>
+      <ul class="proof">
+        <li><b>8</b><span>신호</span></li>
+        <li><b>100</b><span>점 만점</span></li>
+        <li><b>0</b><span>전송</span></li>
+        <li><b>0</b><span>설치</span></li>
+      </ul>
+    </div>
+
+    <div class="specimen" aria-label="표본 회의록 점검 요약">
+      <div class="specimen__head">
+        <b>표본 · 한빛시 교육협의회</b>
+        <span>4회의 · 안건 8</span>
+      </div>
+      <div class="specimen__body">
+        <div class="specimen__best">
+          <span class="grade">F</span>
+          <span class="specimen__num">54.2</span>
+          <span class="specimen__unit">/ 100<br>발견 26곳</span>
+        </div>
+        <ul class="axis-mini" aria-label="여덟 신호">
+          <li data-on="0"><i></i>기한</li>
+          <li data-on="0"><i></i>담당</li>
+          <li data-on="0"><i></i>마감</li>
+          <li data-on="0"><i></i>결정</li>
+          <li data-on="0"><i></i>이월</li>
+          <li data-on="0"><i></i>근거</li>
+          <li data-on="0"><i></i>보류</li>
+          <li data-on="0"><i></i>형식</li>
+        </ul>
+        <table class="mini">
+          <thead><tr><th>확인할 자리</th><th>값</th></tr></thead>
+          <tbody>
+            <tr><td>기한이 지난 안건</td><td>6</td></tr>
+            <tr><td>세 회의 이상 이월</td><td>4</td></tr>
+            <tr><td>담당 없는 결정</td><td>2</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="specimen__foot"><span>행 <b>21</b></span><span>완료 <b>5</b></span><span>기준일 <b>12-09</b></span></div>
+    </div>
+  </div>
+</section>
+
+<section id="input" class="sec" aria-labelledby="input-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">01 — 회의록</p>
+      <h2 id="input-title">결정 대장을 그대로 넣으세요</h2>
+      <p class="sec__lede">한 줄에 안건 하나씩, 머리글 여섯 개가 있으면 됩니다 — 회의·안건·결정·담당·기한·상태. 산출물·비고가 있으면 함께 읽습니다. 엑셀에서 복사한 표를 그대로 붙여넣어도 되고, 탭과 쉼표를 모두 받습니다.</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h3>결정 대장</h3>
+        <span class="panel__note" id="input-status">—</span>
+      </div>
+      <div class="toolbar">
+        <label class="file"><input type="file" id="file-input" accept=".csv,.tsv,.txt,text/csv,text/plain"><span>회의록 파일 고르기</span></label>
+        <button class="btn small ghost" id="sample-defect-2" type="button">표본 — 손볼 곳이 많은 회의록</button>
+        <button class="btn small ghost" id="sample-clean" type="button">표본 — 정리된 회의록</button>
+        <div class="toolbar__right">
+          <button class="btn small" id="run-btn" type="button">점검하기</button>
+          <button class="btn small ghost" id="clear-btn" type="button">비우기</button>
+        </div>
+      </div>
+      <label class="visually-hidden" for="doc-text">회의록 결정 대장</label>
+      <textarea id="doc-text" cols="120" rows="14" spellcheck="false"></textarea>
+      <p class="hint" id="input-hint">머리글 순서는 자유이고, 회의·안건만 있으면 읽습니다. 상태는 완료·진행·보류·미착수(또는 Done·In progress·On hold·Not started)로 읽고, 기한은 2026-12-09 같은 날짜를 읽습니다. 붙여넣은 회의록은 전송·저장되지 않습니다.</p>
+    </div>
+  </div>
+</section>
+
+<section id="scorecard" class="sec sec--alt" aria-labelledby="score-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">02 — 점수</p>
+      <h2 id="score-title">무엇을 먼저 볼까</h2>
+      <p class="sec__lede">점수는 여덟 신호의 합입니다. 점수와 별도로, 이 도구가 판단하지 못한 것(결정의 내용이 옳았는지, 담당이 실제로 일했는지)을 항상 함께 적습니다.</p>
+    </div>
+
+    <div class="score-grid">
+      <div class="panel score-panel">
+        <div class="panel__head"><h3>점검 점수</h3><span class="panel__note" id="score-note">—</span></div>
+        <div class="score-big">
+          <span class="grade grade--lg" id="grade">—</span>
+          <span class="score-num" id="score">—</span>
+          <span class="score-unit">/ 100</span>
+        </div>
+        <div class="gate" id="gate">—</div>
+        <ul class="counts">
+          <li><b id="c-high">0</b><span>높음</span></li>
+          <li><b id="c-med">0</b><span>보통</span></li>
+          <li><b id="c-low">0</b><span>낮음</span></li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <div class="panel__head"><h3>여덟 신호</h3><span class="panel__note" id="signals-note">—</span></div>
+        <div class="axes" id="signal-bars"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head"><h3>이번 점검의 숫자</h3><span class="panel__note" id="kpi-note">—</span></div>
+      <ul class="vc-kpis">
+        <li><b id="k-rows">0</b><span>결정 행</span></li>
+        <li><b id="k-items">0</b><span>안건</span></li>
+        <li><b id="k-meetings">0</b><span>회의</span></li>
+        <li><b id="k-done">0</b><span>완료</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="findings-sec" class="sec" aria-labelledby="findings-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">03 — 발견</p>
+      <h2 id="findings-title">어긋난 곳만 모아</h2>
+      <p class="sec__lede">같은 규칙에 걸린 안건은 한 건으로 묶고, 걸린 행을 함께 적습니다. 심각도는 높음·보통·낮음 셋이며, 점수는 걸린 항목마다 깎입니다.</p>
+    </div>
+    <div class="panel">
+      <div class="panel__head">
+        <h3>발견한 것</h3>
+        <div class="segmented" role="group" aria-label="심각도 필터">
+          <button class="seg" data-sev="all" aria-pressed="true" type="button">전체</button>
+          <button class="seg" data-sev="high" aria-pressed="false" type="button">높음</button>
+          <button class="seg" data-sev="med" aria-pressed="false" type="button">보통</button>
+          <button class="seg" data-sev="low" aria-pressed="false" type="button">낮음</button>
+        </div>
+      </div>
+      <ul class="findings" id="findings" aria-live="polite"></ul>
+    </div>
+  </div>
+</section>
+
+<section id="agenda" class="sec sec--alt" aria-labelledby="agenda-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">04 — 안건</p>
+      <h2 id="agenda-title">안건마다 어디까지 왔나</h2>
+      <p class="sec__lede">위 칸은 회차별 결정 수입니다. 초록이 완료, 남색이 진행, 주홍이 보류·미착수입니다. 아래는 안건마다 몇 번 상정됐고 마지막 상태가 무엇인지 입니다.</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head"><h3>회차별 결정</h3><span class="panel__note" id="meetings-note">—</span></div>
+      <div class="vs-chart" id="chart-body" aria-live="polite"></div>
+      <ul class="vs-legend">
+        <li data-k="done"><i></i>완료</li>
+        <li data-k="doing"><i></i>진행</li>
+        <li data-k="open"><i></i>보류·미착수</li>
+      </ul>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h3>안건 카드</h3>
+        <div class="segmented" role="group" aria-label="안건 필터">
+          <button class="seg" data-item="all" aria-pressed="true" type="button">전체</button>
+          <button class="seg" data-item="overdue" aria-pressed="false" type="button">기한 지남</button>
+          <button class="seg" data-item="carry" aria-pressed="false" type="button">이월</button>
+          <button class="seg" data-item="hold" aria-pressed="false" type="button">보류</button>
+          <button class="seg" data-item="done" aria-pressed="false" type="button">완료</button>
+        </div>
+      </div>
+      <ul class="items" id="item-cards"></ul>
+    </div>
+  </div>
+</section>
+
+<section id="next" class="sec" aria-labelledby="next-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">05 — 다음 회의</p>
+      <h2 id="next-title">다음 회의에 올릴 안건</h2>
+      <p class="sec__lede">기한이 지났거나, 두 회의 이상 이어졌거나, 보류로 남은 안건입니다. 이대로 두면 다음 회의록에도 같은 줄이 다시 적힙니다.</p>
+    </div>
+    <div class="fixes" id="fix-cards"></div>
+    <div class="panel">
+      <div class="panel__head"><h3>안건 후보</h3><span class="panel__note" id="next-note">—</span></div>
+      <ol class="report" id="next-list"></ol>
+    </div>
+  </div>
+</section>
+
+<section id="report" class="sec sec--alt" aria-labelledby="report-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">06 — 보고서</p>
+      <h2 id="report-title">숫자에 조건을 붙여</h2>
+      <p class="sec__lede">문장마다 그 숫자가 나온 조건(회의 수·안건 수·기준일)을 함께 적습니다. 이 보고서는 결정의 옳고 그름을 판정하지 않고, 확인할 자리만 남깁니다.</p>
+    </div>
+    <div class="panel">
+      <ol class="report" id="report-body"></ol>
+      <div class="toolbar">
+        <button class="btn small ghost" id="copy-report" type="button">문장 복사</button>
+        <button class="btn small ghost" id="export-md" type="button">Markdown 저장</button>
+        <button class="btn small ghost" id="export-csv" type="button">CSV 저장</button>
+        <button class="btn small ghost" id="print-report" type="button">인쇄 · PDF</button>
+      </div>
+      <p class="hint" id="report-status" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
+<section id="method" class="sec" aria-labelledby="method-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">07 — 규칙</p>
+      <h2 id="method-title">무엇을 세고, 무엇은 세지 않는가</h2>
+    </div>
+
+    <div class="method">
+      <div class="mcard">
+        <span class="mnum">RULE 1</span>
+        <h3>적힌 것만 셈</h3>
+        <p>결정 대장에 적힌 회의·안건·결정·담당·기한·상태를 읽습니다. 기한이 지난 미이행(기준일 2026-12-09), 담당 없는 결정, 기한 없는 결정, 결정 없는 안건, 세 회의 이상 이월, 완료인데 산출물 없음, 여러 회의 이어진 보류, 날짜·중복 이상을 셉니다. 결정이 옳았는지, 담당이 실제로 일했는지는 판정하지 않습니다.</p>
+      </div>
+      <div class="mcard">
+        <span class="mnum">RULE 2</span>
+        <h3>기준일은 화면의 것</h3>
+        <p>기한이 지났는지는 이 도구의 기준일 하루를 기준으로 셉니다. 3회 이상 상정되면 이월로 보고, 2회는 가볍게 봅니다. 이 값들은 회의 운영 관행을 따르되 법령이나 기관 규정이 아니므로, 기관의 기준이 다르면 그 기준으로 읽으세요.</p>
+      </div>
+      <div class="mcard">
+        <span class="mnum">RULE 3</span>
+        <h3>회의록은 남지 않는다</h3>
+        <p>붙여넣은 결정 대장은 브라우저 안에서만 읽고, 점검이 끝나면 아무것도 저장하지 않습니다. 내려받는 CSV·Markdown 은 사용자가 직접 저장할 때만 만들어집니다. 표본은 모두 가상 기관·가상 인물입니다.</p>
+      </div>
+    </div>
+
+    <div class="note">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1d3b34" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+      <p>날짜를 읽지 못한 기한은 형식 신호에서만 세고 기한 지남으로 세지 않습니다. 같은 회의에 같은 안건이 두 번 적히면 중복으로 셉니다. 회의는 날짜 순으로 늘어놓습니다.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <strong>Carryover</strong>
+        <p>회의 결정이 어디까지 왔는지 안건별로 남기고, 다음 회의에 올릴 안건과 이행 점검표를 만드는 정적 페이지입니다. 회의록을 고치거나 어디로 보내지 않습니다.</p>
+      </div>
+      <nav class="foot-links" aria-label="바닥글 링크">
+        <a href="https://github.com/changgi/carryover">GitHub 저장소</a>
+        <a href="https://github.com/changgi/carryover/blob/main/README.md">사용 안내</a>
+        <a href="https://github.com/changgi/carryover/blob/main/LICENSE">MIT 라이선스</a>
+        <a href="#method">판정 규칙</a>
+        <a href="https://changgi.archives.ai.kr/">만든 사람</a>
+      </nav>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 송창기 · MIT License · 회의록 전송 없음(no server)</span>
+      <span>버전 v1.0.0 · 외부 CDN 0 · 정적 페이지</span>
+    </div>
+  </div>
+</footer>
+
+<noscript>
+  <p style="padding:16px;background:#f8e7dd;color:#6f2f10">이 도구는 브라우저에서 결정 대장을 셉니다. JavaScript를 켜 주세요.</p>
+</noscript>
+
+<script type="module" src="assets/app.js?v=20261209a"></script>
+</body>
+</html>
